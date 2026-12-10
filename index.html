@@ -3,8 +3,44 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>《你的野心，才是 agent 的瓶颈》· 按文章叙事结构重编排画廊 (LeaferJS v8)</title>
+    <title>Addy Osmani《你的野心，才是 agent 的瓶颈》（Your Ambition is your Agent's Bottleneck）· 全文逻辑叙事画廊</title>
     <style>
+      :root {
+        /* 画布比例：真源是 src/main.ts 的 SLIDE_W/SLIDE_H，下面两个只是首帧回退值
+           （脚本启动即覆盖）。改尺寸只改 TS，别在这里改。 */
+        --slide-w: 1040;
+        --slide-h: 540;
+        /* 底色与面板 */
+        --bg: #090d16;
+        --canvas-bg: #0b1020;
+        --panel: rgba(11, 16, 32, 0.95);
+        --panel-strong: rgba(11, 16, 32, 0.96);
+        --panel-2: rgba(15, 23, 42, 0.92);
+        --control: rgba(30, 41, 59, 0.9);
+        /* 分隔线，由弱到强 */
+        --line-faint: rgba(148, 163, 184, 0.45);
+        --line-soft: rgba(148, 163, 184, 0.22);
+        --line: rgba(148, 163, 184, 0.2);
+        --line-strong: rgba(148, 163, 184, 0.3);
+        /* 文字，由亮到暗 */
+        --fg: #f8fafc;
+        --fg-2: #f1f5f9;
+        --fg-3: #e2e8f0;
+        --fg-4: #cbd5e1;
+        --muted: #94a3b8;
+        /* 主强调色（每幅可覆盖 --accent 换成该幅配色） */
+        --accent: #38bdf8;
+        --accent-14: rgba(56, 189, 248, 0.14);
+        --accent-16: rgba(56, 189, 248, 0.16);
+        --accent-20: rgba(56, 189, 248, 0.2);
+        --accent-35: rgba(56, 189, 248, 0.35);
+        /* 幕（暖色） */
+        --act: #f4a261;
+        --act-12: rgba(224, 122, 95, 0.12);
+        --act-18: rgba(224, 122, 95, 0.18);
+        --act-30: rgba(224, 122, 95, 0.3);
+        --act-45: rgba(224, 122, 95, 0.45);
+      }
       * {
         box-sizing: border-box;
       }
@@ -15,8 +51,8 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background: #090d16;
-        color: #f8fafc;
+        background: var(--bg);
+        color: var(--fg);
         font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
       }
       .top-bar {
@@ -26,9 +62,9 @@
         right: 0;
         height: 68px;
         z-index: 30;
-        background: rgba(11, 16, 32, 0.95);
+        background: var(--panel);
         backdrop-filter: blur(10px);
-        border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+        border-bottom: 1px solid var(--line);
         padding: 0 20px;
         display: flex;
         align-items: center;
@@ -39,69 +75,178 @@
         display: flex;
         flex-direction: column;
         gap: 4px;
+        min-width: 0;
       }
       .brand-row {
         display: flex;
         align-items: center;
         gap: 10px;
+        min-width: 0;
       }
       .brand-title {
+        margin: 0;
         font-size: 16px;
         font-weight: 700;
-        color: #f8fafc;
+        color: var(--fg);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      /* 跳过链接落在插图容器上：整幅宽，外扩的光环会被视口切掉，改画在内侧 */
+      #canvas-wrap:focus-visible {
+        outline-offset: -4px;
+      }
+      /* 跳过顶栏七个控件，键盘用户一个 Tab 落到图前 */
+      .skip-link {
+        position: fixed;
+        top: 8px;
+        left: 8px;
+        z-index: 40;
+        padding: 8px 14px;
+        border-radius: 8px;
+        background: var(--control);
+        border: 1px solid var(--line-strong);
+        color: var(--fg);
+        font-size: 13px;
+        transform: translateY(-200%);
+      }
+      .skip-link:focus-visible {
+        transform: none;
       }
       .act-pill {
+        /* 固定下限宽度：幕标题长短不一时顶栏不会左右抽动 */
+        min-width: 296px;
+        max-width: 296px;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
         font-size: 11px;
         font-weight: 700;
         padding: 2px 9px;
         border-radius: 999px;
-        background: rgba(224, 122, 95, 0.18);
-        border: 1px solid rgba(224, 122, 95, 0.45);
-        color: #f4a261;
+        background: var(--act-18);
+        border: 1px solid var(--act-45);
+        color: var(--act);
       }
       .brand-sub {
         font-size: 12px;
-        color: #94a3b8;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .brand-sub a {
+        color: inherit;
+        text-decoration: underline;
+        text-decoration-color: var(--line-faint);
+        text-underline-offset: 3px;
+      }
+      .brand-sub a:hover {
+        color: var(--accent);
+        text-decoration-color: currentColor;
+      }
+      .brand-sub a:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+        border-radius: 2px;
       }
       .controls {
         display: flex;
         align-items: center;
         gap: 8px;
+        flex-shrink: 0;
+      }
+      .lbl-short {
+        display: none;
       }
       button {
-        background: rgba(30, 41, 59, 0.9);
-        color: #e2e8f0;
-        border: 1px solid rgba(148, 163, 184, 0.3);
+        background: var(--control);
+        color: var(--fg-3);
+        border: 1px solid var(--line-strong);
         border-radius: 8px;
         padding: 7px 12px;
         font-size: 13px;
         font-weight: 600;
+        font-family: inherit;
+        white-space: nowrap;
+        flex-shrink: 0;
         cursor: pointer;
-        transition: all 0.15s ease;
+        transition:
+          border-color 0.15s ease,
+          background-color 0.15s ease,
+          color 0.15s ease;
       }
       button:hover {
-        border-color: #38bdf8;
-        color: #38bdf8;
+        border-color: var(--accent);
+        color: var(--accent);
       }
       button.active {
-        background: rgba(56, 189, 248, 0.2);
-        border-color: #38bdf8;
-        color: #38bdf8;
+        background: var(--accent-20);
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      button:disabled:hover {
+        border-color: var(--line-strong);
+        color: var(--fg-3);
+      }
+      /* 浏览器自带的那几样也属于这套配色：选框、滚动条、数字宽度 */
+      ::selection {
+        background: var(--accent-35);
+        color: var(--fg);
+      }
+      #slide-text,
+      .filmstrip {
+        scrollbar-width: thin;
+        scrollbar-color: var(--line-strong) transparent;
       }
       .counter-badge {
-        background: rgba(56, 189, 248, 0.14);
-        border: 1px solid rgba(56, 189, 248, 0.35);
-        color: #38bdf8;
+        background: var(--accent-14);
+        border: 1px solid var(--accent-35);
+        color: var(--accent);
         border-radius: 999px;
         padding: 4px 12px;
         font-size: 13px;
         font-weight: 700;
         min-width: 82px;
         text-align: center;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      body[data-mode="grid"] #canvas-wrap {
+        cursor: pointer;
+      }
+      /* JS 到手之前先铺一块同色底，别让人盯着空白；放在 #canvas-wrap 外面，免得干扰 Leafer 量画布 */
+      #fig-skeleton {
+        position: fixed;
+        top: var(--bar-h, 68px);
+        bottom: 98px;
+        left: 0;
+        right: 0;
+        background: radial-gradient(120% 90% at 50% 40%, var(--panel-2), var(--canvas-bg));
       }
       #canvas-wrap {
         position: fixed;
-        top: 68px;
+        top: var(--bar-h, 68px);
         bottom: 98px;
         left: 0;
         right: 0;
@@ -113,8 +258,8 @@
         right: 0;
         height: 98px;
         z-index: 30;
-        background: rgba(11, 16, 32, 0.96);
-        border-top: 1px solid rgba(148, 163, 184, 0.2);
+        background: var(--panel-strong);
+        border-top: 1px solid var(--line);
         display: flex;
         align-items: center;
         gap: 8px;
@@ -125,7 +270,7 @@
         height: 6px;
       }
       .filmstrip::-webkit-scrollbar-thumb {
-        background: rgba(148, 163, 184, 0.3);
+        background: var(--line-strong);
         border-radius: 999px;
       }
       .act-divider {
@@ -134,9 +279,9 @@
         text-orientation: upright;
         font-size: 10px;
         font-weight: 700;
-        color: #f4a261;
-        background: rgba(224, 122, 95, 0.12);
-        border: 1px solid rgba(224, 122, 95, 0.3);
+        color: var(--act);
+        background: var(--act-12);
+        border: 1px solid var(--act-30);
         border-radius: 6px;
         padding: 6px 4px;
         height: 70px;
@@ -145,55 +290,353 @@
       .thumb-btn {
         flex: 0 0 auto;
         min-width: 152px;
+        max-width: 160px;
         height: 70px;
         padding: 8px 10px;
         text-align: left;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        background: rgba(15, 23, 42, 0.92);
-        border: 1px solid rgba(148, 163, 184, 0.22);
+        background: var(--panel-2);
+        border: 1px solid var(--line-soft);
         border-radius: 10px;
       }
       .thumb-btn.active {
-        background: rgba(56, 189, 248, 0.16);
-        border-color: #38bdf8;
+        background: var(--accent-16);
+        border-color: var(--accent);
+      }
+      .thumb-head {
+        display: flex;
+        align-items: baseline;
+        gap: 4px;
+        min-width: 0;
+        max-width: 138px;
       }
       .thumb-num {
         font-size: 11px;
         font-weight: 700;
-        color: #38bdf8;
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+      }
+      .thumb-chapter {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+      }
+      .thumb-btn.active .thumb-chapter {
+        color: var(--accent);
       }
       .thumb-name {
         font-size: 12px;
         font-weight: 600;
-        color: #f1f5f9;
+        color: var(--fg-2);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
         max-width: 138px;
       }
+      /* 中等桌面（1024–1380px）：隐藏固定 296px 的幕胶囊，让顶栏按钮始终单行不折字 */
+      @media (max-width: 1380px) {
+        .act-pill {
+          display: none;
+        }
+      }
+      @media (max-width: 1199px) and (min-width: 1024px) {
+        .kbd-hint {
+          display: none;
+        }
+        .top-bar {
+          padding: 0 14px;
+        }
+        .controls {
+          gap: 6px;
+        }
+        button {
+          padding: 7px 10px;
+        }
+        .counter-badge {
+          min-width: 72px;
+          padding: 4px 10px;
+        }
+      }
+
+      /* 窄屏：顶栏换成「标题 / 控件」两行，画布顶端跟着顶栏真实高度走 */
+      @media (max-width: 1023px) {
+        .top-bar {
+          height: auto;
+          flex-wrap: wrap;
+          align-items: flex-start;
+          gap: 6px;
+          padding: 8px 12px;
+        }
+        .brand {
+          flex: 1 1 100%;
+          gap: 2px;
+        }
+        .brand-title {
+          min-width: 0;
+          font-size: 13px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .brand-sub {
+          font-size: 11px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .controls {
+          flex: 1 1 100%;
+          gap: 6px;
+        }
+        button {
+          font-size: 12px;
+          padding: 10px 12px;
+          min-height: 44px;
+        }
+        .counter-badge {
+          font-size: 12px;
+          padding: 8px 10px;
+          min-width: 66px;
+        }
+      }
+
+      /* 手机：幕标题标签收起（画面里仍有），按钮用短标签，模式切换靠右 */
+      @media (max-width: 719px) {
+        .act-pill {
+          display: none;
+        }
+        .kbd-hint {
+          display: none;
+        }
+        .lbl-full {
+          display: none;
+        }
+        .lbl-short {
+          display: inline;
+        }
+        #btn-prev,
+        #btn-next {
+          min-width: 44px;
+        }
+        #btn-mode-single {
+          margin-left: auto;
+        }
+      }
+      /* 320–374px 极窄手机：六个控件全部保住 44px 触控底线且不折成竖排 */
+      @media (max-width: 374px) {
+        .top-bar {
+          padding: 8px 8px;
+        }
+        .controls {
+          gap: 4px;
+        }
+        button {
+          padding: 10px 8px;
+          min-width: 44px;
+        }
+        .counter-badge {
+          min-width: 54px;
+          padding: 8px 6px;
+        }
+      }
+      /* 宽屏：胶片收成编号小块，16 幅全部一屏内并居中对齐画布 */
+      @media (min-width: 1200px) {
+        .filmstrip {
+          overflow-x: hidden;
+          justify-content: center;
+        }
+        .thumb-btn {
+          min-width: 46px;
+          max-width: none;
+          align-items: center;
+          justify-content: center;
+          padding: 8px 6px;
+        }
+        .thumb-btn .thumb-chapter,
+        .thumb-btn .thumb-name {
+          display: none;
+        }
+      }
+
+      /* 窄屏：海报只当插图，正文用 DOM 文本给到可读字号（桌面端隐藏） */
+      #slide-text {
+        display: none;
+      }
+      .st-chapter {
+        margin: 0 0 6px;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--accent);
+      }
+      .st-title {
+        margin: 0 0 8px;
+        font-size: 16px;
+        line-height: 1.45;
+        font-weight: 700;
+        color: var(--fg);
+        text-wrap: pretty;
+      }
+      .st-sub {
+        margin: 0 0 10px;
+        font-size: 13px;
+        line-height: 1.65;
+        color: var(--fg-4);
+      }
+      .st-take {
+        margin: 0;
+        padding: 9px 11px;
+        font-size: 13px;
+        line-height: 1.65;
+        color: var(--fg-3);
+        border-radius: 10px;
+        border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+      }
+
+      /* 竖屏手机：插图在上、正文在下 */
+      @media (max-width: 719px) {
+        #canvas-wrap {
+          height: calc(100vw * var(--slide-h) / var(--slide-w));
+          bottom: auto;
+        }
+        #slide-text {
+          display: block;
+          position: fixed;
+          left: 0;
+          right: 0;
+          top: calc(var(--bar-h, 68px) + 100vw * var(--slide-h) / var(--slide-w));
+          bottom: 98px;
+          z-index: 20;
+          overflow-y: auto;
+          padding: 12px 14px 16px;
+          background: var(--canvas-bg);
+          border-top: 1px solid var(--line);
+        }
+      }
+
+      /* 横屏手机：顶栏收为单行（标题让位），插图左、正文右，竖向只有 240px */
+      @media (max-height: 560px) and (max-width: 1023px) {
+        .top-bar {
+          height: 48px;
+          flex-wrap: nowrap;
+          align-items: center;
+          gap: 10px;
+          padding: 6px 12px;
+        }
+        .brand {
+          flex: 1 1 auto;
+          flex-direction: row;
+          align-items: center;
+          overflow: hidden;
+        }
+        .brand-row,
+        .act-pill,
+        .kbd-hint,
+        .lbl-full {
+          display: none;
+        }
+        .lbl-short {
+          display: inline;
+        }
+        .brand-sub {
+          flex: 1 1 auto;
+          min-width: 0;
+        }
+        .controls {
+          flex: 0 0 auto;
+        }
+        button {
+          min-height: 36px;
+          padding: 7px 10px;
+        }
+        #btn-prev,
+        #btn-next {
+          min-width: 40px;
+        }
+        #btn-mode-single {
+          margin-left: 0;
+        }
+        .counter-badge {
+          min-width: 60px;
+          padding: 6px 8px;
+        }
+        #canvas-wrap {
+          top: var(--bar-h, 68px);
+          height: auto;
+          bottom: 98px;
+          right: 54%;
+        }
+        #slide-text {
+          display: block;
+          position: fixed;
+          top: var(--bar-h, 68px);
+          bottom: 98px;
+          left: 46%;
+          right: 0;
+          z-index: 20;
+          overflow-y: auto;
+          padding: 10px 14px 12px;
+          background: var(--canvas-bg);
+          border-left: 1px solid var(--line);
+        }
+        body[data-mode="grid"] #canvas-wrap {
+          right: 0;
+        }
+        body[data-mode="grid"] #slide-text {
+          display: none;
+        }
+      }
+
+      /* 全景墙在窄屏上不需要正文面板 */
+      @media (max-width: 1023px) {
+        body[data-mode="grid"] #slide-text {
+          display: none;
+        }
+        body[data-mode="grid"] #canvas-wrap {
+          height: auto;
+          bottom: 98px;
+        }
+      }
     </style>
   </head>
   <body>
+    <a class="skip-link" href="#canvas-wrap">跳到插图</a>
     <header class="top-bar">
       <div class="brand">
         <div class="brand-row">
-          <span class="brand-title">《你的野心，才是 agent 的瓶颈》· 全文逻辑叙事画廊 (LeaferJS v8)</span>
+          <h1 class="brand-title">《你的野心，才是 agent 的瓶颈》· 全文逻辑叙事画廊</h1>
           <span id="act-indicator" class="act-pill">第一幕 · 重新定义问题：为什么 3x 远远不够</span>
         </div>
-        <span class="brand-sub">按原文五大章节逻辑编排（16 幅原版插图矢量重绘）· ← → 方向键翻页 · 底部篇章导航 · 章节分组全景墙</span>
+        <span class="brand-sub">Addy Osmani（Anthropic · Claude Code）· <a id="link-original" href="https://x.com/addyosmani/status/2128026328871952420" target="_blank" rel="noopener">原文</a> · <a id="link-translation" href="https://view.inews.qq.com/k/20261202A0BORU00" target="_blank" rel="noopener">中文译文</a><span class="kbd-hint"> · ← → 翻页 · 1–5 跳幕 · G 全景墙 · F 全屏</span></span>
       </div>
       <div class="controls">
-        <button id="btn-prev">← 上一张</button>
+        <button id="btn-prev" aria-label="上一张"><span class="lbl-full">← 上一张</span><span class="lbl-short">←</span></button>
         <span id="counter" class="counter-badge">01 / 16</span>
-        <button id="btn-next">下一张 →</button>
-        <button id="btn-mode-single" class="active">叙事单图模式</button>
-        <button id="btn-mode-grid">五幕全景墙</button>
+        <button id="btn-next" aria-label="下一张"><span class="lbl-full">下一张 →</span><span class="lbl-short">→</span></button>
+        <button id="btn-copy" title="把五幕十六幅的核心洞见复制成文本"><span class="lbl-full">复制 16 条结论</span><span class="lbl-short">复制</span></button>
+        <button id="btn-mode-single" class="active" aria-pressed="true" title="一幅一幅读"><span class="lbl-full">叙事单图模式</span><span class="lbl-short">单图</span></button>
+        <button id="btn-mode-grid" aria-pressed="false" title="五幕全景墙：点任一幅回到单图"><span class="lbl-full">五幕全景墙</span><span class="lbl-short">全景</span></button>
       </div>
     </header>
 
-    <div id="canvas-wrap"></div>
+    <main id="slides-summary" class="sr-only"></main>
+    <p id="sr-live" class="sr-only" aria-live="polite"></p>
+
+    <div id="fig-skeleton" aria-hidden="true"></div>
+    <div id="canvas-wrap" role="img" tabindex="-1"></div>
+    <section id="slide-text">
+      <p class="st-chapter" id="st-chapter"></p>
+      <h3 class="st-title" id="st-title"></h3>
+      <p class="st-sub" id="st-sub"></p>
+      <p class="st-take" id="st-take"></p>
+    </section>
 
     <footer id="filmstrip" class="filmstrip"></footer>
 

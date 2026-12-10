@@ -16,6 +16,15 @@ const SLIDE_W = 1040;
 const SLIDE_H = 540;
 const SLIDE_GAP = 80;
 
+// 插图的框（章节/标题/副题/配文）是画廊的界面语言，颜色跟着 :root 的 token 走；
+// 画里的配色仍留在 SLIDES 里按幅设定。
+const cssColor = (name: string, fallback: string) =>
+  getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+
+// 手机端 CSS 要用同一个比例算插图高度：唯一真源写进自定义属性，别在 calc() 里再抄一遍
+document.documentElement.style.setProperty("--slide-w", String(SLIDE_W));
+document.documentElement.style.setProperty("--slide-h", String(SLIDE_H));
+
 const SLIDES: SlideSpec[] = [
   // ==================== 第一幕：重新定义问题——为什么 3x 远远不够（图 01 - 图 04） ====================
   {
@@ -31,7 +40,9 @@ const SLIDES: SlideSpec[] = [
       g.add(new Text({ x: 40, y: 120, text: "传统保守估算：90 天（旧计划不变）", fill: "#94A3B8", fontSize: 15, fontWeight: "bold" }));
       g.add(new Rect({ x: 40, y: 150, width: 880, height: 32, fill: "#1E293B", cornerRadius: 8 }));
       g.add(new Rect({ x: 40, y: 150, width: 294, height: 32, fill: "#F59E0B", cornerRadius: 8 }));
-      g.add(new Text({ x: 54, y: 158, text: "压到 30 天（仅 3x 局部提速，仍留了七成潜力没挖）", fill: "#090D16", fontSize: 13, fontWeight: "bold" }));
+      // 整句 13px 宽 308px，橙色段只有 280px：后半句落在深色轨道上会变成深底深字，拆到橙色段外换成浅色
+      g.add(new Text({ x: 54, y: 158, text: "压到 30 天（仅 3x 局部提速）", fill: "#090D16", fontSize: 13, fontWeight: "bold" }));
+      g.add(new Text({ x: 350, y: 158, text: "仍留了七成潜力没挖", fill: "#94A3B8", fontSize: 13, fontWeight: "bold" }));
 
       g.add(new Text({ x: 40, y: 215, text: "升维目标：经过验证的有效产出 × 10", fill: "#38BDF8", fontSize: 15, fontWeight: "bold" }));
       for (let i = 0; i < 10; i++) {
@@ -858,7 +869,7 @@ const leafer = new Leafer({
   type: "draw",
 });
 
-const world = new Group({ draggable: true });
+const world = new Group();
 leafer.add(world);
 
 world.add(
@@ -917,7 +928,7 @@ SLIDES.forEach((spec, idx) => {
     y: 48,
     width: SLIDE_W - 80,
     text: spec.title,
-    fill: "#F8FAFC",
+    fill: cssColor("--fg", "#F8FAFC"),
     fontSize: 22,
     fontWeight: "bold",
   });
@@ -927,7 +938,7 @@ SLIDES.forEach((spec, idx) => {
     y: 82,
     width: SLIDE_W - 80,
     text: spec.subtitle,
-    fill: "#94A3B8",
+    fill: cssColor("--muted", "#94A3B8"),
     fontSize: 14,
   });
 
@@ -945,7 +956,7 @@ SLIDES.forEach((spec, idx) => {
     y: SLIDE_H - 53,
     width: SLIDE_W - 112,
     text: `原图配文 / 核心洞见：${spec.takeaway}`,
-    fill: "#E2E8F0",
+    fill: cssColor("--fg-3", "#E2E8F0"),
     fontSize: 13,
     fontWeight: "bold",
   });
@@ -964,11 +975,37 @@ SLIDES.forEach((spec, idx) => {
   slideGroups.push(g);
 });
 
+const ACTS = [...new Set(SLIDES.map((s) => s.actIndex))];
+const actTitleOf = (a: number) => SLIDES.find((s) => s.actIndex === a)!.actTitle;
+const actLabels = ACTS.map(() => {
+  const t = new Text({
+    x: 0,
+    y: 0,
+    text: "",
+    fill: cssColor("--muted", "#94A3B8"),
+    fontSize: 13,
+    fontWeight: "bold",
+    textWrap: "none",
+    textOverflow: "ellipsis",
+    visible: false,
+  });
+  leafer.add(t);
+  return t;
+});
+
 let currentIndex = 0;
 let viewMode: "single" | "grid" = "single";
+// 矮视口（横屏手机）整墙缩进去只剩 37px 高、点不准：改为按幕翻页，一次一幕
+let wallPaged = false;
+let hasRendered = false;
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const counterEl = document.getElementById("counter")!;
 const actIndicatorEl = document.getElementById("act-indicator")!;
+const prevBtn = document.getElementById("btn-prev") as HTMLButtonElement;
+const nextBtn = document.getElementById("btn-next") as HTMLButtonElement;
+const slideTextEl = document.getElementById("slide-text")!;
+const srLiveEl = document.getElementById("sr-live")!;
 const filmstripEl = document.getElementById("filmstrip")!;
 const thumbButtons: HTMLButtonElement[] = [];
 
@@ -991,7 +1028,8 @@ SLIDES.forEach((s, idx) => {
   }
   const btn = document.createElement("button");
   btn.className = "thumb-btn";
-  btn.innerHTML = `<span class="thumb-num">${String(s.index).padStart(2, "0")} · ${s.chapter.split("｜")[1] || ""}</span><span class="thumb-name">${s.title.replace(/^图 \d+｜/, "")}</span>`;
+  btn.innerHTML = `<span class="thumb-head"><span class="thumb-num">${String(s.index).padStart(2, "0")}</span><span class="thumb-chapter">· ${s.chapter.split("｜")[1] || ""}</span></span><span class="thumb-name">${s.title.replace(/^图 \d+｜/, "")}</span>`;
+  btn.setAttribute("aria-label", `图 ${String(s.index).padStart(2, "0")}：${s.title.replace(/^图 \d+｜/, "")}`);
   btn.addEventListener("click", () => {
     if (viewMode === "grid") setViewMode("single");
     goToSlide(idx);
@@ -1000,72 +1038,239 @@ SLIDES.forEach((s, idx) => {
   thumbButtons.push(btn);
 });
 
+const summaryEl = document.getElementById("slides-summary")!;
+const summaryBoxes: HTMLElement[] = [];
+ACTS.forEach((a) => {
+  const act = document.createElement("h2");
+  act.textContent = actTitleOf(a);
+  summaryEl.appendChild(act);
+  SLIDES.filter((s) => s.actIndex === a).forEach((s) => {
+    const box = document.createElement("div");
+    const h = document.createElement("h3");
+    h.textContent = s.title;
+    const sub = document.createElement("p");
+    sub.textContent = s.subtitle;
+    const take = document.createElement("p");
+    take.textContent = s.takeaway;
+    box.append(h, sub, take);
+    summaryEl.appendChild(box);
+    summaryBoxes[s.index - 1] = box;
+  });
+});
+
+// 链接只写在顶栏 HTML 里，复制文案直接读 href，改原文地址不用改两处
+function anchorHref(id: string) {
+  return (document.getElementById(id) as HTMLAnchorElement | null)?.href ?? "";
+}
+
+function summaryText() {
+  return [
+    "《你的野心，才是 agent 的瓶颈》Addy Osmani",
+    `原文：${anchorHref("link-original")}`,
+    `中文译文：${anchorHref("link-translation")}`,
+    "",
+    ...ACTS.flatMap((a) => [
+      actTitleOf(a),
+      ...SLIDES.filter((s) => s.actIndex === a).map((s) => `· ${s.title}\n  ${s.takeaway}`),
+      "",
+    ]),
+  ].join("\n");
+}
+
+document.getElementById("btn-copy")?.addEventListener("click", async (e) => {
+  const btn = e.currentTarget as HTMLButtonElement;
+  const full = btn.querySelector<HTMLElement>(".lbl-full")!;
+  const short = btn.querySelector<HTMLElement>(".lbl-short")!;
+  const before = [full.textContent, short.textContent];
+  try {
+    await navigator.clipboard.writeText(summaryText());
+    full.textContent = "已复制 16 条";
+    short.textContent = "已复制";
+    srLiveEl.textContent = `已复制 ${SLIDES.length} 条结论`;
+  } catch {
+    full.textContent = "复制被浏览器拦截";
+    short.textContent = "失败";
+    srLiveEl.textContent = "复制被浏览器拦截，请手动全选摘要复制";
+  }
+  setTimeout(() => {
+    full.textContent = before[0];
+    short.textContent = before[1];
+  }, 1600);
+});
+
 function updateUIState() {
   const cur = SLIDES[currentIndex];
   counterEl.textContent = `${String(currentIndex + 1).padStart(2, "0")} / ${SLIDES.length}`;
   actIndicatorEl.textContent = cur.actTitle;
   thumbButtons.forEach((b, i) => {
     b.classList.toggle("active", i === currentIndex);
+    if (i === currentIndex) b.setAttribute("aria-current", "true");
+    else b.removeAttribute("aria-current");
   });
-  thumbButtons[currentIndex]?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  // 到头就把按钮关掉：还在亮着的按钮点了没反应，比灰着更让人怀疑
+  const paged = viewMode === "grid" && wallPaged;
+  prevBtn.disabled = paged ? SLIDES[currentIndex].actIndex === ACTS[0] : currentIndex === 0;
+  nextBtn.disabled = paged
+    ? SLIDES[currentIndex].actIndex === ACTS[ACTS.length - 1]
+    : currentIndex === SLIDES.length - 1;
+  thumbButtons[currentIndex]?.scrollIntoView({
+    behavior: !hasRendered || reduceMotion.matches ? "auto" : "smooth",
+    inline: "center",
+    block: "nearest",
+  });
+  hasRendered = true;
+  document.getElementById("canvas-wrap")!.setAttribute("aria-label", `图 ${String(currentIndex + 1).padStart(2, "0")}：${cur.title.replace(/^图 \d+｜/, "")}`);
+  // 一次翻页只播报一句拼好的话（原来计数器 / 幕标签 / 正文三处各播一段）
+  srLiveEl.textContent = `${cur.actTitle} · 图 ${String(currentIndex + 1).padStart(2, "0")} / ${SLIDES.length}：${cur.title.replace(/^图 \d+｜/, "")} —— ${cur.subtitle}`;
+  // 窄屏正文面板已经把当前这幅念了一遍，摘要里的同一幅就别再念第二遍
+  document.getElementById("fig-skeleton")?.remove();
+  const panelVisible = getComputedStyle(slideTextEl).display !== "none";
+  summaryBoxes.forEach((box, i) => box.toggleAttribute("aria-hidden", panelVisible && i === currentIndex));
+  syncSlideText();
+}
+
+// 窄屏海报只有 0.35 倍，字读不了：同一幅的标题/副标题/洞见用 DOM 文本重给一遍
+let textIndex = -1;
+function syncSlideText() {
+  if (textIndex === currentIndex) return;
+  textIndex = currentIndex;
+  const s = SLIDES[currentIndex];
+  slideTextEl.style.setProperty("--accent", s.accent);
+  document.getElementById("st-chapter")!.textContent = s.chapter;
+  document.getElementById("st-title")!.textContent = s.title;
+  document.getElementById("st-sub")!.textContent = s.subtitle;
+  document.getElementById("st-take")!.textContent = s.takeaway;
 }
 
 function layoutAndCenter() {
   const wrap = document.getElementById("canvas-wrap")!;
+  // 顶栏在窄屏会变高，先把真实高度交给 CSS，画布才不会被盖住
+  document.documentElement.style.setProperty(
+    "--bar-h",
+    `${document.querySelector(".top-bar")!.getBoundingClientRect().height}px`
+  );
   const vw = wrap.clientWidth || window.innerWidth;
   const vh = wrap.clientHeight || window.innerHeight - 166;
 
   if (viewMode === "single") {
+    actLabels.forEach((l) => (l.visible = false));
     slideGroups.forEach((g, idx) => {
       g.x = idx * (SLIDE_W + SLIDE_GAP);
       g.y = 0;
+      // 只画当前这一幅：±1 在宽屏上会露出边（1920×800 露出 291px），一幅不留就没有
+      g.visible = idx === currentIndex;
     });
-    const scale = Math.min((vw - 64) / SLIDE_W, (vh - 40) / SLIDE_H, 1.15);
+    const narrow = vw < 720;
+    const scale = Math.min((vw - (narrow ? 24 : 64)) / SLIDE_W, (vh - (narrow ? 16 : 40)) / SLIDE_H, 1.15);
     world.scaleX = scale;
     world.scaleY = scale;
     const targetX = currentIndex * (SLIDE_W + SLIDE_GAP);
     world.x = (vw - SLIDE_W * scale) / 2 - targetX * scale;
     world.y = (vh - SLIDE_H * scale) / 2;
   } else {
-    const cols = 4;
-    const rows = 4;
+    actLabels.forEach((l) => (l.visible = false));
     const gapX = 48;
-    const gapY = 48;
-    slideGroups.forEach((g, idx) => {
-      const c = idx % cols;
-      const r = Math.floor(idx / cols);
-      g.x = c * (SLIDE_W + gapX);
-      g.y = r * (SLIDE_H + gapY);
+    const gapY = 40;
+    // 手机竖屏硬塞 5 列会把卡片压到 34px 高，点不准：窄屏每行只放 3 幅，卡片回到 57px
+    const perRow = vw < 720 ? 3 : 5;
+    const totalW = perRow * SLIDE_W + (perRow - 1) * gapX;
+    // 幕标题画在屏幕坐标系里（恒定字号），行头预留固定屏幕像素，确保任何缩放下都不压卡片顶边
+    const labelFont = vw < 720 ? 12 : 13;
+    const headerPx = vw < 720 ? 20 : 24;
+    const actGapPx = vw < 720 ? 10 : 14;
+    const actsData = ACTS.map((a) => SLIDES.map((s, i) => ({ s, i })).filter((x) => x.s.actIndex === a));
+    const actRows = actsData.map((list) => Math.ceil(list.length / perRow));
+    const totalCardRows = actRows.reduce((a, b) => a + b, 0);
+    const intraGaps = actRows.reduce((a, r) => a + Math.max(0, r - 1), 0);
+    const cardsWorldH = totalCardRows * SLIDE_H + intraGaps * gapY;
+    const chromePx = ACTS.length * headerPx + (ACTS.length - 1) * actGapPx;
+    const fitW = (vw - 48) / totalW;
+    const fitH = (vh - 32 - chromePx) / cardsWorldH;
+    // 整墙缩进去每幅不足 44px 就点不准（横屏手机 37px）：改成一次一幕、按幕翻页
+    wallPaged = SLIDE_H * Math.min(fitW, fitH, 1) < 44;
+    const curAct = ACTS.indexOf(SLIDES[currentIndex].actIndex);
+    const curCardsH = actRows[curAct] * SLIDE_H + Math.max(0, actRows[curAct] - 1) * gapY;
+    const scale = wallPaged
+      ? Math.min(fitW, (vh - 32 - headerPx) / curCardsH, 1)
+      : Math.min(fitW, fitH, 1);
+    const headerWorld = headerPx / scale;
+    const actGapWorld = actGapPx / scale;
+    const actStartY: number[] = [];
+    let curY = 0;
+    ACTS.forEach((a, k) => {
+      actStartY[k] = curY;
+      // 分页模式下只留当前这一幕：相邻幕不露半截，也点不到
+      const show = !wallPaged || a === SLIDES[currentIndex].actIndex;
+      actsData[k].forEach((x, col) => {
+        const g = slideGroups[x.i];
+        g.visible = show;
+        g.x = (col % perRow) * (SLIDE_W + gapX);
+        g.y = curY + headerWorld + Math.floor(col / perRow) * (SLIDE_H + gapY);
+      });
+      const label = actLabels[k];
+      label.text = actTitleOf(a);
+      label.fontSize = labelFont;
+      label.width = totalW * scale;
+      label.visible = show;
+      curY += headerWorld + actRows[k] * SLIDE_H + Math.max(0, actRows[k] - 1) * gapY + (k < ACTS.length - 1 ? actGapWorld : 0);
     });
-    const totalW = cols * SLIDE_W + (cols - 1) * gapX;
-    const totalH = rows * SLIDE_H + (rows - 1) * gapY;
-    const scale = Math.min((vw - 48) / totalW, (vh - 32) / totalH, 1);
+    const totalH = curY;
     world.scaleX = scale;
     world.scaleY = scale;
     world.x = (vw - totalW * scale) / 2;
-    world.y = (vh - totalH * scale) / 2;
+    const curBlockH = headerWorld + curCardsH;
+    world.y = wallPaged
+      ? (vh - curBlockH * scale) / 2 - actStartY[curAct] * scale
+      : (vh - totalH * scale) / 2;
+    actLabels.forEach((label, k) => {
+      label.x = world.x ?? 0;
+      label.y = (world.y ?? 0) + actStartY[k] * scale;
+    });
   }
   updateUIState();
 }
 
+// 位置即链接：图号写进 #hash，#7 就是图 07，分享与刷新都落在同一幅
+function slideFromHash(fallback = 0): number {
+  const n = Number(location.hash.replace(/^#/, ""));
+  return Number.isInteger(n) && n >= 1 && n <= SLIDES.length ? n - 1 : fallback;
+}
+
 function goToSlide(idx: number) {
-  currentIndex = (idx + SLIDES.length) % SLIDES.length;
+  // 到两端就停住，不绕回开头：这是按幕读的叙述，翻到头还跳回第一幅像是按错了
+  currentIndex = Math.max(0, Math.min(SLIDES.length - 1, idx));
+  history.replaceState(null, "", `#${currentIndex + 1}`);
   layoutAndCenter();
 }
 
 function setViewMode(mode: "single" | "grid") {
   viewMode = mode;
-  document.getElementById("btn-mode-single")?.classList.toggle("active", mode === "single");
-  document.getElementById("btn-mode-grid")?.classList.toggle("active", mode === "grid");
+  document.body.dataset.mode = mode;
+  const singleBtn = document.getElementById("btn-mode-single");
+  const gridBtn = document.getElementById("btn-mode-grid");
+  singleBtn?.classList.toggle("active", mode === "single");
+  gridBtn?.classList.toggle("active", mode === "grid");
+  singleBtn?.setAttribute("aria-pressed", String(mode === "single"));
+  gridBtn?.setAttribute("aria-pressed", String(mode === "grid"));
   layoutAndCenter();
 }
 
+// 墙装不下时（矮视口）一屏只给一幕：← → 和两侧按钮改成翻幕
+function stepAct(dir: number) {
+  const k = ACTS.indexOf(SLIDES[currentIndex].actIndex) + dir;
+  const target = ACTS[Math.max(0, Math.min(ACTS.length - 1, k))];
+  if (target === undefined) return;
+  goToSlide(SLIDES.findIndex((s) => s.actIndex === target));
+}
+
 document.getElementById("btn-prev")?.addEventListener("click", () => {
+  if (viewMode === "grid" && wallPaged) return stepAct(-1);
   if (viewMode === "grid") setViewMode("single");
   goToSlide(currentIndex - 1);
 });
 
 document.getElementById("btn-next")?.addEventListener("click", () => {
+  if (viewMode === "grid" && wallPaged) return stepAct(1);
   if (viewMode === "grid") setViewMode("single");
   goToSlide(currentIndex + 1);
 });
@@ -1075,13 +1280,45 @@ document.getElementById("btn-mode-grid")?.addEventListener("click", () => setVie
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft") {
+    if (viewMode === "grid" && wallPaged) return stepAct(-1);
     if (viewMode === "grid") setViewMode("single");
     goToSlide(currentIndex - 1);
   } else if (e.key === "ArrowRight") {
+    if (viewMode === "grid" && wallPaged) return stepAct(1);
     if (viewMode === "grid") setViewMode("single");
     goToSlide(currentIndex + 1);
+  } else if (e.key === "Home") {
+    goToSlide(0);
+  } else if (e.key === "End") {
+    goToSlide(SLIDES.length - 1);
+  } else if (e.key === "f" || e.key === "F") {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else document.documentElement.requestFullscreen?.().catch(() => {});
+  } else if (e.key === "g" || e.key === "G") {
+    setViewMode(viewMode === "grid" ? "single" : "grid");
+  } else if (/^[1-5]$/.test(e.key)) {
+    const idx = SLIDES.findIndex((s) => s.actIndex === Number(e.key));
+    if (idx >= 0) {
+      setViewMode("single");
+      goToSlide(idx);
+    }
   }
 });
 
-window.addEventListener("resize", layoutAndCenter);
-layoutAndCenter();
+// 拖窗口时 resize 会连发，一帧最多重排一次（每次 0.23ms，幅数上去也不至于卡）
+let resizeQueued = false;
+window.addEventListener("resize", () => {
+  if (resizeQueued) return;
+  resizeQueued = true;
+  requestAnimationFrame(() => {
+    resizeQueued = false;
+    layoutAndCenter();
+  });
+});
+// 只认 #1..#16：别的锚点（例如跳过链接的 #canvas-wrap）不该把读者弹回第一幅
+document.querySelector(".skip-link")?.addEventListener("click", (e) => {
+  e.preventDefault();
+  document.getElementById("canvas-wrap")?.focus();
+});
+window.addEventListener("hashchange", () => goToSlide(slideFromHash(currentIndex)));
+goToSlide(slideFromHash());
