@@ -4,3 +4,12 @@ dist/
 *.log
 .vscode/
 .idea/
+
+.agents/
+.claude/
+.devin/
+.kiro/
+.qoder/
+.qwen/
+.trae/
+skills-lock.json
